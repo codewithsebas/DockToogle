@@ -24,7 +24,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             name: NSWorkspace.didTerminateApplicationNotification, object: nil)
 
         Accessibility.configure()
-        handleTerminationSignal()
         startToggler()
         // Al iniciar sesión arranca en silencio, salvo que falte el permiso.
         if !launchedAtLogin || !Accessibility.isTrusted { showStatus() }
@@ -43,20 +42,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] timer in
             if self?.toggler.start() != false { timer.invalidate() }
         }
-    }
-
-    func applicationWillTerminate(_ notification: Notification) {
-        toggler.stop()
-    }
-
-    /// `pkill` (como hace install.sh) no pasa por applicationWillTerminate: se atiende la señal aquí.
-    private var terminationSignal: DispatchSourceSignal?
-    private func handleTerminationSignal() {
-        signal(SIGTERM, SIG_IGN)
-        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
-        source.setEventHandler { NSApp.terminate(nil) }
-        source.resume()
-        terminationSignal = source
     }
 
     /// Abrir la app cuando ya está corriendo.

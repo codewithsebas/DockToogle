@@ -100,11 +100,6 @@ enum Accessibility {
         return AXValueGetValue(value, .cgSize, &size) ? CGRect(origin: origin, size: size) : nil
     }
 
-    static func setPosition(_ point: CGPoint, of window: AXUIElement) {
-        var point = point
-        guard let value = AXValueCreate(.cgPoint, &point) else { return }
-        AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, value)
-    }
 
     /// Pantallas en coordenadas globales con origen arriba a la izquierda, como las de Accesibilidad.
     static func displayBounds() -> [CGRect] {

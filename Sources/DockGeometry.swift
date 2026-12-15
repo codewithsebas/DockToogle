@@ -16,19 +16,4 @@ enum DockGeometry {
         }
     }
 
-    /// Punto fuera de la pantalla de esa ventana. macOS deja visible solo una esquina mínima
-    /// (unos 40 × 100 pt); se usa la de abajo a la derecha salvo que ahí haya otra pantalla.
-    static func parkingSpot(for frame: CGRect, screens: [CGRect]) -> CGPoint {
-        let center = CGPoint(x: frame.midX, y: frame.midY)
-        let screen = screens.first { $0.contains(center) } ?? screens.first ?? frame
-        let far: CGFloat = 10_000
-        let right = CGRect(x: screen.maxX, y: screen.minY, width: far, height: far)
-        let useLeft = screens.contains { $0 != screen && $0.intersects(right) }
-        return CGPoint(x: useLeft ? screen.minX - far : screen.maxX + far, y: screen.maxY + far)
-    }
-
-    /// Solo se apartan las ventanas que la del frente tapa por completo: moverlas no se ve.
-    static func isCovered(_ frame: CGRect, by front: CGRect) -> Bool {
-        front.insetBy(dx: -2, dy: -2).contains(frame)
-    }
 }

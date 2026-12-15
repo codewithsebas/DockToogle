@@ -18,22 +18,6 @@ check(!DockGeometry.mayBeDock(CGPoint(x: 700, y: 300), screens: [screen]), "cent
 check(!DockGeometry.mayBeDock(CGPoint(x: 700, y: 950), screens: []), "sin pantallas: no")
 check(DockGeometry.mayBeDock(CGPoint(x: 700, y: 982 - 150), screens: [screen]), "ícono ampliado al máximo (150 pt)")
 
-print("DockGeometry.parkingSpot")
-let spot = DockGeometry.parkingSpot(for: CGRect(x: 100, y: 100, width: 800, height: 600), screens: [screen])
-check(spot.x > screen.maxX && spot.y > screen.maxY, "una pantalla: abajo a la derecha, fuera")
-let rightScreen = CGRect(x: 1512, y: 0, width: 1920, height: 1080)
-let spot2 = DockGeometry.parkingSpot(for: CGRect(x: 100, y: 100, width: 800, height: 600), screens: [screen, rightScreen])
-check(spot2.x < screen.minX, "otra pantalla a la derecha: se usa la izquierda")
-let spot3 = DockGeometry.parkingSpot(for: CGRect(x: 1600, y: 100, width: 800, height: 600), screens: [screen, rightScreen])
-check(spot3.x > rightScreen.maxX, "ventana en la segunda pantalla: sale por su derecha")
-
-print("DockGeometry.isCovered")
-let front = CGRect(x: 0, y: 33, width: 1512, height: 874)
-check(DockGeometry.isCovered(front, by: front), "mismo marco: tapada")
-check(DockGeometry.isCovered(CGRect(x: 1, y: 34, width: 1512, height: 874), by: front), "1 pt de diferencia: tapada")
-check(!DockGeometry.isCovered(CGRect(x: 30, y: 60, width: 1512, height: 874), by: front), "desplazada: a la vista")
-check(DockGeometry.isCovered(CGRect(x: 200, y: 200, width: 400, height: 300), by: front), "más pequeña y dentro: tapada")
-
 print("ClickDecision")
 typealias C = ClickDecision.Context
 func decide(_ edit: (inout C) -> Void) -> ClickDecision { var c = C(); edit(&c); return ClickDecision.decide(c) }

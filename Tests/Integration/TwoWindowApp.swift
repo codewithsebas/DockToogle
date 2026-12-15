@@ -1,10 +1,12 @@
 import AppKit
 
-// App de prueba: «ATRÁS» y «FRENTE», según el modo:
-//   tapadas      dos ventanas con el mismo marco
+// App de prueba, según el modo:
+//   tapadas      «ATRÁS» y «FRENTE» con el mismo marco
 //   desplazadas  la de atrás asoma por un costado
+//   tres         «ATRÁS», «MEDIO» y «FRENTE»
 //   una          solo «FRENTE»
 //   fija         solo «FRENTE», sin botón de minimizar
+//   mixta        «ATRÁS» sin botón de minimizar y «FRENTE» normal
 let mode = CommandLine.arguments.dropFirst().first ?? "tapadas"
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
@@ -24,6 +26,13 @@ var windows: [NSWindow] = []
 switch mode {
 case "desplazadas":
     windows.append(window("ATRÁS", base.offsetBy(dx: -120, dy: 60)))
+    windows.append(window("FRENTE", base))
+case "tres":
+    windows.append(window("ATRÁS", base.offsetBy(dx: -120, dy: 60)))
+    windows.append(window("MEDIO", base.offsetBy(dx: -60, dy: 30)))
+    windows.append(window("FRENTE", base))
+case "mixta":
+    windows.append(window("ATRÁS", base.offsetBy(dx: -120, dy: 60), minimizable: false))
     windows.append(window("FRENTE", base))
 case "una":
     windows.append(window("FRENTE", base))

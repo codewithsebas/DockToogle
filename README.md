@@ -32,9 +32,10 @@ En Windows, hacer clic en el ícono de la app activa la minimiza. En macOS no pa
 
 Si tienes **varias ventanas** de la misma app, por ejemplo dos perfiles de Chrome:
 
-- Solo la ventana que estás usando hace la animación hacia el ícono. Las demás se apartan sin que se vean.
-- Al volver, sale primero tu ventana y las demás aparecen **detrás**, ya tapadas.
-- Ninguna queda minimizada, así que puedes seguir alternando entre ellas con **⌘`** (o tu atajo).
+- Un clic las lleva **todas** al ícono, empezando por la que estás usando.
+- Otro clic las trae todas de vuelta, con la que estabas usando delante.
+- Al volver, ninguna queda minimizada, así que puedes seguir alternando entre ellas con **⌘`** (o tu atajo).
+- Las ventanas que no se pueden minimizar se ocultan con la app, para que no quede ninguna a la vista.
 
 ### Detalles que se notan
 
@@ -104,7 +105,7 @@ flowchart LR
 
 - **`DockClickTap`** intercepta los clics del Dock con un *event tap* en su propio hilo, para que una app lenta nunca frene el mouse. Solo retiene los clics que va a manejar.
 - **`ClickDecision`** decide qué hacer con cada clic. Es lógica pura, sin efectos, y tiene pruebas.
-- **`WindowChoreographer`** ordena las animaciones: aparta las ventanas tapadas, minimiza la del frente y oculta la app. Al abrir, restaura la ventana con la app todavía oculta y la muestra cuando termina la animación.
+- **`WindowChoreographer`** minimiza todas las ventanas de la app y comprueba que ninguna quede a la vista. Al abrir, las restaura todas y deja delante la que estabas usando.
 - **`WindowServer`** lee lo que de verdad está en pantalla sin preguntarle a la app, así que responde aunque la app esté ocupada repintando.
 - **`WindowFingerprint`** guarda una huella de cada ventana cerrada (marco y título) para reconocerla tras un reinicio.
 
@@ -114,11 +115,11 @@ flowchart LR
 ```
 Sources/
 ├── main.swift                arranque en segundo plano
-├── AppDelegate.swift         menú, permisos, una sola copia, salida ordenada
+├── AppDelegate.swift         menú, permisos, una sola copia
 ├── DockClickTap.swift        intercepta los clics del Dock
 ├── DockToggler.swift         une el clic con la decisión
 ├── ClickDecision.swift       qué hacer con cada clic (puro)
-├── DockGeometry.swift        zona del Dock y esquina para apartar ventanas (puro)
+├── DockGeometry.swift        zona de la pantalla donde puede estar el Dock (puro)
 ├── WindowChoreographer.swift orden de las animaciones
 ├── WindowServer.swift        qué hay realmente en pantalla
 ├── WindowFingerprint.swift   huellas para sobrevivir a reinicios
@@ -143,7 +144,7 @@ Tests/run.sh               # unitarias: lógica pura, sin permisos, en segundos
 Tests/Integration/run.sh   # integración: ventanas reales, unos 40 s
 ```
 
-Las de integración abren una app de prueba con dos ventanas y ejecutan sobre ella la misma lógica que DockToggle usa con el Dock: cerrar y abrir, reinicio, doble cierre, ventanas a la vista, ventanas que no se minimizan y salida a mitad de la animación. Necesitan que la Terminal tenga el permiso de Accesibilidad.
+Las de integración abren una app de prueba con varias ventanas y ejecutan sobre ella la misma lógica que DockToggle usa con el Dock: 2 y 3 ventanas, tamaños distintos, reinicio, una sola ventana, ventanas que no se minimizan y una mezcla de ambas. Necesitan que la Terminal tenga el permiso de Accesibilidad.
 
 ### Depurar
 
@@ -158,7 +159,7 @@ Cada clic deja una línea como `clic en Google Chrome: … → close`, junto con
 
 Son límites de macOS o de las apps, no de DockToggle:
 
-- **Una esquina de ~40 × 100 pt:** al cerrar una app con varias ventanas tapadas, asoma una esquina de la ventana apartada durante unos 0,3 s. macOS no deja sacar una ventana del todo de la pantalla, ni ocultar una sola ventana.
+- **Las ventanas se van de una en una:** macOS anima las minimizaciones de una misma app una tras otra, así que con 3 ventanas el cierre dura alrededor de 1,5 s.
 - **Chrome repinta al volver de minimizado:** es un parpadeo de Chrome, que también ocurre sin DockToggle. Con el modo **Ocultar** no aparece.
 - **Otros escritorios (Spaces):** las ventanas que están en otro escritorio no aparecen en Accesibilidad hasta que vas a él.
 

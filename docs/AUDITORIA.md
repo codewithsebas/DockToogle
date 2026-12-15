@@ -146,3 +146,21 @@ No se pudieron controlar: **Google Chrome** (solo lectura para el control de pan
 - Chrome abierto con `--disable-backgrounding-occluded-windows`: sigue igual.
 
 Con Minimizar, el parpadeo es Chrome repintando una ventana restaurada. Ni DockToggle ni las opciones de Chrome probadas lo evitan; la única forma comprobada de no verlo es usar Ocultar.
+
+## Anexo 3: cerrar todas las ventanas (15 de diciembre)
+
+**Pedido:** al cerrar, todas las ventanas de la app deben ir al ícono, no solo la del frente.
+
+**Por qué solo iba una:** no era un fallo al enumerar las ventanas. Era la regla anterior, pedida así: minimizar la del frente y ocultar las demás con la app.
+
+**Cambio:** `WindowChoreographer.close` minimiza todas las ventanas de la app (la del frente primero), espera a que todas estén minimizadas (tiempo máximo proporcional al número de ventanas) y oculta la app si alguna no se pudo minimizar. Al abrir se restauran todas y la del frente queda delante. Se eliminó el código que apartaba ventanas a una esquina (`parkingSpot`, `isCovered`, la limpieza al salir y el manejo de SIGTERM), que ya no hace falta. Con eso desaparece también la esquina de ~40 × 100 pt que asomaba.
+
+**Pruebas:**
+
+- Unitarias 24/24 (se quitaron las de la geometría para apartar ventanas).
+- Integración 43/43: 2 ventanas, 3 ventanas, reinicio, distinto tamaño, una ventana, sin minimizar y mixta.
+- Con clics reales:
+  - Finder con 3 ventanas: 3 de 3 al ícono y vuelven las 3.
+  - Chrome con 2 ventanas: cerrado por el usuario y abierto por Claude, las 2 vuelven.
+  - Chrome con 3 ventanas: validado por el usuario y en el registro.
+- En una apertura de Chrome, el registro mostró que Chrome puso otra ventana delante al activarse y DockToggle la volvió a subir; en la de 3 ventanas no pasó.

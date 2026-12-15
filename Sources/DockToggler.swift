@@ -14,10 +14,6 @@ final class DockToggler {
         choreographer.forget(app)
     }
 
-    /// Al salir de DockToggle: que ninguna ventana se quede apartada en la esquina.
-    func stop() {
-        choreographer.restoreParkedWindows()
-    }
 
     /// Se decide al presionar, antes de que el Dock haga nada.
     private func decide(at point: CGPoint, flags: CGEventFlags) -> (() -> Void)? {

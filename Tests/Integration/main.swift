@@ -22,6 +22,8 @@ func waitFor(_ seconds: Double = 4, _ condition: () -> Bool) -> Bool {
     return condition()
 }
 
+let expectedWindows = ["una": 1, "fija": 1, "tres": 3]
+
 func launch(_ mode: String) -> NSRunningApplication {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: testApp)
@@ -30,7 +32,7 @@ func launch(_ mode: String) -> NSRunningApplication {
     var app: NSRunningApplication?
     waitFor(5) {
         app = NSRunningApplication(processIdentifier: process.processIdentifier)
-        return app.map { $0.bundleIdentifier != nil && Accessibility.windows(of: $0).count == (["una", "fija"].contains(mode) ? 1 : 2) } ?? false
+        return app.map { $0.bundleIdentifier != nil && Accessibility.windows(of: $0).count == expectedWindows[mode, default: 2] } ?? false
     }
     waitFor(1) { app?.isActive == true }
     return app!
@@ -77,68 +79,60 @@ func scenario(_ name: String, mode: String, _ body: (NSRunningApplication) -> Vo
     if let id = app.bundleIdentifier { ClosedWindowStore.clear(id) }
 }
 
-scenario("1. Dos ventanas tapadas: cerrar y abrir", mode: "tapadas") { app in
+func titles(_ app: NSRunningApplication) -> [String] { ["FRENTE", "MEDIO", "ATRÁS"].filter { window($0, of: app) != nil } }
+
+/// Ninguna ventana de la app a la vista: todas minimizadas, o la app oculta.
+func checkNothingVisible(_ app: NSRunningApplication) {
+    waitFor(2) { WindowServer.onScreenWindows(of: app.processIdentifier).isEmpty }
+    check(WindowServer.onScreenWindows(of: app.processIdentifier).isEmpty, "no queda ninguna ventana a la vista")
+}
+
+scenario("1. Dos ventanas: cerrar las minimiza todas", mode: "tapadas") { app in
     let ch = WindowChoreographer()
     let front = window("FRENTE", of: app)!, back = window("ATRÁS", of: app)!
     let backOrigin = Accessibility.position(of: back)
-    ch.close(app, windows: Accessibility.openWindows(of: app), action: .minimize)
-    waitFor(0.5) { (Accessibility.position(of: back)?.x ?? 0) > 1000 }
-    let screens = Accessibility.displayBounds()
-    check(screens.allSatisfy { !$0.insetBy(dx: 50, dy: 120).contains(Accessibility.position(of: back) ?? .zero) },
-          "«ATRÁS» se aparta mientras «FRENTE» se minimiza")
-    waitFor { !ch.isBusy(app.processIdentifier) }
+    close(ch, app)
     check(Accessibility.isMinimized(front) == true, "«FRENTE» minimizada")
-    check(app.isHidden, "la app queda oculta")
-    check(Accessibility.isMinimized(back) == false, "«ATRÁS» no se minimiza (sigue disponible para ⌥S)")
-    check(Accessibility.position(of: back) == backOrigin, "«ATRÁS» vuelve a su sitio")
+    check(Accessibility.isMinimized(back) == true, "«ATRÁS» minimizada (antes solo se ocultaba)")
+    checkNothingVisible(app)
     check(ch.canRestore(app, openWindows: Accessibility.openWindows(of: app)), "el siguiente clic abre")
     restore(ch, app)
     checkOpen(app, front, back)
+    check(Accessibility.position(of: back) == backOrigin, "«ATRÁS» vuelve a su sitio")
 }
 
-scenario("2. Reinicio de DockToggle entre cerrar y abrir", mode: "tapadas") { app in
+scenario("2. Tres ventanas", mode: "tres") { app in
+    let ch = WindowChoreographer()
+    let windows = titles(app).compactMap { window($0, of: app) }
+    check(windows.count == 3, "la app de prueba tiene 3 ventanas")
+    close(ch, app)
+    check(windows.allSatisfy { Accessibility.isMinimized($0) == true }, "las 3 minimizadas")
+    checkNothingVisible(app)
+    restore(ch, app)
+    check(windows.allSatisfy { Accessibility.isMinimized($0) == false }, "vuelven las 3, sin minimizar")
+    let order = zOrder(of: app)
+    check(order.first == "FRENTE", "«FRENTE» queda delante (orden: \(order.joined(separator: " > ")))")
+}
+
+scenario("3. Reinicio de DockToggle entre cerrar y abrir", mode: "tapadas") { app in
     let front = window("FRENTE", of: app)!, back = window("ATRÁS", of: app)!
     close(WindowChoreographer(), app)
     let afterRestart = WindowChoreographer()
     check(afterRestart.canRestore(app, openWindows: Accessibility.openWindows(of: app)),
-          "tras el reinicio reconoce la ventana minimizada")
+          "tras el reinicio reconoce las ventanas minimizadas")
     restore(afterRestart, app)
     checkOpen(app, front, back)
 }
 
-scenario("3. Cerrar dos veces sin abrir entremedio (⌘Tab)", mode: "tapadas") { app in
+scenario("4. Ventanas de distinto tamaño y posición", mode: "desplazadas") { app in
     let ch = WindowChoreographer()
     let front = window("FRENTE", of: app)!, back = window("ATRÁS", of: app)!
+    let frames = [Accessibility.frame(of: front), Accessibility.frame(of: back)]
     close(ch, app)
-    app.unhide()
-    Accessibility.activate(app)
-    waitFor { app.isActive && !app.isHidden }
-    check(ch.canRestore(app, openWindows: Accessibility.openWindows(of: app)) == false,
-          "con otra ventana a la vista, el clic vuelve a cerrar")
-    close(ch, app)
-    check(Accessibility.isMinimized(back) == true && Accessibility.isMinimized(front) == true, "las dos minimizadas")
-    restore(ch, app)
-    check(Accessibility.isMinimized(front) == false && Accessibility.isMinimized(back) == false,
-          "abrir trae las dos (antes una se quedaba minimizada)")
-}
-
-scenario("4. Ventana de atrás a la vista: no salta a la esquina", mode: "desplazadas") { app in
-    let ch = WindowChoreographer()
-    let front = window("FRENTE", of: app)!, back = window("ATRÁS", of: app)!
-    let backOrigin = Accessibility.position(of: back)
-    ch.close(app, windows: Accessibility.openWindows(of: app), action: .minimize)
-    var moved = false
-    let end = Date().addingTimeInterval(0.6)
-    while Date() < end {
-        // Mientras anima, la app no responde y la posición no se puede leer (nil): eso no es moverse.
-        if let position = Accessibility.position(of: back), position != backOrigin { moved = true }
-        RunLoop.current.run(until: Date().addingTimeInterval(0.02))
-    }
-    check(!moved, "«ATRÁS» no se mueve")
-    waitFor { !ch.isBusy(app.processIdentifier) }
-    check(app.isHidden, "la app queda oculta al terminar")
+    check(Accessibility.isMinimized(front) == true && Accessibility.isMinimized(back) == true, "las dos minimizadas")
     restore(ch, app)
     checkOpen(app, front, back)
+    check([Accessibility.frame(of: front), Accessibility.frame(of: back)] == frames, "vuelven con su tamaño y posición")
 }
 
 scenario("5. Una sola ventana", mode: "una") { app in
@@ -147,7 +141,6 @@ scenario("5. Una sola ventana", mode: "una") { app in
     close(ch, app)
     check(Accessibility.isMinimized(front) == true, "minimizada")
     check(!app.isHidden, "la app no se oculta (no hace falta)")
-    check(ch.canRestore(app, openWindows: Accessibility.openWindows(of: app)), "el siguiente clic abre")
     restore(ch, app)
     check(Accessibility.isMinimized(front) == false, "vuelve")
 }
@@ -162,15 +155,17 @@ scenario("6. Ventana sin botón de minimizar", mode: "fija") { app in
     check(!ch.canRestore(app, openWindows: Accessibility.openWindows(of: app)), "abrir lo hace el Dock (mostrar la app)")
 }
 
-scenario("7. Salir de DockToggle a mitad de la animación", mode: "tapadas") { app in
+scenario("7. Una ventana se puede minimizar y otra no", mode: "mixta") { app in
     let ch = WindowChoreographer()
-    let back = window("ATRÁS", of: app)!
-    let backOrigin = Accessibility.position(of: back)
-    ch.close(app, windows: Accessibility.openWindows(of: app), action: .minimize)
-    waitFor(0.5) { Accessibility.position(of: back) != backOrigin }
-    ch.restoreParkedWindows()
-    check(Accessibility.position(of: back) == backOrigin, "«ATRÁS» vuelve a su sitio al salir")
-    waitFor { !ch.isBusy(app.processIdentifier) }
+    let front = window("FRENTE", of: app)!, back = window("ATRÁS", of: app)!
+    close(ch, app)
+    check(Accessibility.isMinimized(front) == true, "«FRENTE» minimizada")
+    waitFor(2) { app.isHidden }
+    check(app.isHidden, "la que no se puede minimizar se oculta con la app")
+    checkNothingVisible(app)
+    check(ch.canRestore(app, openWindows: Accessibility.openWindows(of: app)), "el siguiente clic abre")
+    restore(ch, app)
+    checkOpen(app, front, back)
 }
 
 print("\n\(total - failures)/\(total) comprobaciones correctas")

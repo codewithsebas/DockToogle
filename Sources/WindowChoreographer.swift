@@ -1,11 +1,11 @@
 import AppKit
 
-/// Ordena las animaciones para que solo se vea la ventana del frente.
+/// Cierra y abre las ventanas de una app.
 ///
-/// Cerrar (Minimizar): las demás ventanas que la del frente tapa se apartan a una esquina fuera de la
-/// pantalla, la del frente va al ícono, la app se oculta y las apartadas vuelven a su sitio sin verse.
-/// Abrir: la del frente sale del ícono con la app todavía oculta; al terminar, la app se muestra
-/// y las demás aparecen detrás, sin minimizar, para poder alternar entre ellas (⌥S / ⌘`).
+/// Cerrar (Minimizar): todas las ventanas de la app van al ícono, empezando por la que estás usando.
+/// Las que no se pueden minimizar se ocultan con la app, para que no quede ninguna a la vista.
+/// Abrir: vuelven todas; la que estabas usando sale la última y queda delante. Ninguna queda
+/// minimizada, así que se puede seguir alternando entre ellas (⌥S / ⌘`).
 final class WindowChoreographer {
     private let queue = DispatchQueue(label: "DockToggle.choreographer", qos: .userInteractive)
     private let lock = NSLock()
@@ -19,14 +19,10 @@ final class WindowChoreographer {
 
     /// Ventanas que DockToggle minimizó, por app; la última es la más reciente.
     private var closed: [pid_t: [ClosedWindow]] = [:]
-    /// Ventanas apartadas ahora mismo y su posición original, para devolverlas pase lo que pase.
-    private var parked: [pid_t: [(window: AXUIElement, origin: CGPoint)]] = [:]
     private var busy: Set<pid_t> = []
 
     private let pollInterval: TimeInterval = 0.02
     private let maxWait: TimeInterval = 2.5
-    /// Si en este tiempo la ventana sigue diciendo que no está minimizada, la app no la va a minimizar.
-    private let minimizeStartLimit: TimeInterval = 0.5
     /// Cuánto se vigila el orden tras mostrar la app (una app puede reordenar sus ventanas al activarse).
     private let orderWatch: TimeInterval = 0.3
 
@@ -60,15 +56,6 @@ final class WindowChoreographer {
         if let id = app.bundleIdentifier { ClosedWindowStore.clear(id) }
     }
 
-    /// Devuelve a su sitio las ventanas apartadas (al salir de DockToggle a mitad de una animación).
-    func restoreParkedWindows() {
-        let all = lock.withLock { () -> [(window: AXUIElement, origin: CGPoint)] in
-            defer { parked.removeAll() }
-            return parked.values.flatMap { $0 }
-        }
-        debugLog("saliendo: \(all.count) ventana(s) apartada(s) vuelven a su sitio")
-        all.forEach { Accessibility.setPosition($0.origin, of: $0.window) }
-    }
 
     func close(_ app: NSRunningApplication, windows: [AXUIElement], action: ToggleAction) {
         let name = app.localizedName ?? "?"
@@ -76,59 +63,51 @@ final class WindowChoreographer {
             app.hide()
             return
         }
+        // A pantalla completa no se puede minimizar: se oculta la app entera.
         guard let front = Accessibility.frontWindow(of: app, among: windows),
-              Accessibility.canMinimize(front),
               Accessibility.isFullScreen(front) != true else {
-            // Ventanas que no se pueden minimizar (la bienvenida de Xcode) o a pantalla completa:
-            // se oculta la app entera.
-            debugLog("cerrar \(name): la ventana no se puede minimizar, se oculta la app")
+            debugLog("cerrar \(name): pantalla completa, se oculta la app")
+            app.hide()
+            return
+        }
+        // Todas las ventanas de la app, empezando por la que estás usando.
+        let ordered = [front] + windows.filter { $0 != front }
+        let minimizable = ordered.filter(Accessibility.canMinimize)
+        guard !minimizable.isEmpty else {
+            debugLog("cerrar \(name): ninguna ventana se puede minimizar, se oculta la app")
             app.hide()
             return
         }
         let pid = app.processIdentifier
-        let others = windows.filter { $0 != front }
-        let frame = Accessibility.frame(of: front)
-        let record = ClosedWindow(element: front, windowID: frame.flatMap { WindowServer.frontWindowID(of: pid, matching: $0) },
-                                  frame: frame)
+        // Se guardan al revés: al abrir se restauran en este orden y la del frente sale la última, quedando delante.
+        let records = minimizable.reversed().map { window -> ClosedWindow in
+            guard window == front, let frame = Accessibility.frame(of: window) else { return ClosedWindow(element: window) }
+            return ClosedWindow(element: window, windowID: WindowServer.frontWindowID(of: pid, matching: frame), frame: frame)
+        }
         lock.withLock {
-            closed[pid, default: []].removeAll { $0.element == front }
-            closed[pid, default: []].append(record)
+            closed[pid, default: []].removeAll { record in minimizable.contains(record.element) }
+            closed[pid, default: []].append(contentsOf: records)
             busy.insert(pid)
         }
-        debugLog("cerrar \(name): \(others.count) ventana(s) detrás")
+        debugLog("cerrar \(name): \(minimizable.count) de \(ordered.count) ventana(s) al ícono")
 
         queue.async { [self] in
             saveFingerprints(of: app)
-            let frontFrame = frame
-            let toPark: [(window: AXUIElement, origin: CGPoint)] = others.compactMap { window in
-                guard let frontFrame, let frame = Accessibility.frame(of: window),
-                      DockGeometry.isCovered(frame, by: frontFrame) else { return nil }
-                return (window, frame.origin)
+            for window in minimizable {
+                let result = Accessibility.setMinimized(true, window)
+                debugLog("minimizar → \(result.rawValue)")
             }
-            if let frontFrame, !toPark.isEmpty {
-                lock.withLock { parked[pid] = toPark }
-                let spot = DockGeometry.parkingSpot(for: frontFrame, screens: Accessibility.displayBounds())
-                toPark.forEach { Accessibility.setPosition(spot, of: $0.window) }
-            }
-            let result = Accessibility.setMinimized(true, front)
-            debugLog("minimizar → \(result.rawValue), \(toPark.count) apartada(s)")
-
-            // Mientras anima, la app no responde (nil). Si sigue diciendo que no, no se va a minimizar.
-            wait(until: { Accessibility.isMinimized(front) != false }, limit: minimizeStartLimit) { [self] in
-                let minimizing = Accessibility.isMinimized(front) != false
-                if !minimizing {
-                    debugLog("no se minimizó: se oculta la app")
-                    unrecord(front, of: app)
-                }
-                wait(until: { !minimizing || Accessibility.isMinimized(front) == true }) { [self] in
-                    // Hay que ocultar la app si quedan ventanas suyas a la vista o apartadas.
-                    guard !minimizing || !others.isEmpty else { return finish(pid) }
-                    app.hide()
-                    wait(until: { app.isHidden }) { [self] in
-                        returnParked(pid)
-                        finish(pid)
-                    }
-                }
+            // La app las anima una tras otra: se da tiempo a cada una.
+            let limit = maxWait * Double(minimizable.count)
+            wait(until: { minimizable.allSatisfy { Accessibility.isMinimized($0) == true } }, limit: limit) { [self] in
+                let failed = minimizable.filter { Accessibility.isMinimized($0) != true }
+                failed.forEach { unrecord($0, of: app) }
+                // Lo que no se pudo minimizar (sin botón de minimizar, o la app no respondió) se oculta con la app,
+                // para que no quede ninguna ventana a la vista.
+                let leftovers = ordered.count - minimizable.count + failed.count
+                debugLog("cerradas \(minimizable.count - failed.count); quedaban \(leftovers) a la vista")
+                if leftovers > 0 { app.hide() }
+                finish(pid)
             }
         }
     }
@@ -185,10 +164,6 @@ final class WindowChoreographer {
         _ = lock.withLock { busy.remove(pid) }
     }
 
-    private func returnParked(_ pid: pid_t) {
-        let windows = lock.withLock { parked.removeValue(forKey: pid) ?? [] }
-        windows.forEach { Accessibility.setPosition($0.origin, of: $0.window) }
-    }
 
     private func unrecord(_ window: AXUIElement, of app: NSRunningApplication) {
         lock.withLock { closed[app.processIdentifier]?.removeAll { $0.element == window } }
